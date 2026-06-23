@@ -1,14 +1,8 @@
 import Booking from "../models/Booking.js";
 import Property from "../models/Property.js";
-import Notification from "../models/Notification.js";
 import User from "../models/User.js";
-
-async function notifyUsers(userIds, payload) {
-  const uniq = Array.from(new Set((userIds || []).filter(Boolean).map(String)));
-  if (uniq.length === 0) return;
-  const docs = uniq.map((id) => ({ user: id, ...payload }));
-  await Notification.insertMany(docs);
-}
+import { notifyUsers } from "../utils/notifications.js";
+import { isMongoNetworkError } from "../utils/mongoErrors.js";
 
 // GET all bookings (admin/staff)
 export const getAllBookings = async (req, res) => {
@@ -28,8 +22,7 @@ export const getAllBookings = async (req, res) => {
   } catch (error) {
     console.error("getAllBookings error:", error);
     const msg = error?.message || "Failed to fetch bookings";
-    const isNetworkErr = String(msg).toLowerCase().includes("timed out") || String(error?.name).toLowerCase().includes("mongonetworkerror") || String(error?.name).toLowerCase().includes("networkerror");
-    if (isNetworkErr) return res.status(503).json({ message: "Database temporarily unavailable. Please try again shortly." });
+    if (isMongoNetworkError(error)) return res.status(503).json({ message: "Database temporarily unavailable. Please try again shortly." });
     res.status(500).json({ message: msg });
   }
 };

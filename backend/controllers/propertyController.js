@@ -4,6 +4,8 @@ import path from 'path';
 import Notification from "../models/Notification.js";
 import { getEffectiveReservationPolicy } from "../utils/reservationPolicy.js";
 import mongoose from "mongoose";
+import { escapeRegex, toStringArray, toNumberOrUndefined, toMinorUnits, parseBbox } from "../utils/queryHelpers.js";
+import { isMongoNetworkError } from "../utils/mongoErrors.js";
 
 // Simple in-memory cache for public listing responses to reduce DB pressure
 // Key: JSON string of query params; Value: { expiresAt: Date, payload: any }
@@ -35,33 +37,7 @@ function clearListingCache() {
   listingCache.clear();
 }
 
-function escapeRegex(str) {
-  return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 
-function toStringArray(v) {
-  if (v == null) return [];
-  if (Array.isArray(v)) return v.map(String).map((s) => s.trim()).filter(Boolean);
-  const s = String(v).trim();
-  if (!s) return [];
-  // allow comma-separated values
-  if (s.includes(",")) return s.split(",").map((x) => x.trim()).filter(Boolean);
-  return [s];
-}
-
-function toNumberOrUndefined(v) {
-  if (v === undefined || v === null || v === "") return undefined;
-  const n = Number(v);
-  if (!Number.isFinite(n)) return undefined;
-  return n;
-}
-
-function toMinorUnits(v) {
-  const n = toNumberOrUndefined(v);
-  if (n === undefined) return undefined;
-  // Stripe-style minor units. For PKR this is paisa.
-  return Math.round(n * 100);
-}
 
 function parseGeoFromBody(body) {
   const b = body || {};
@@ -106,17 +82,7 @@ function parseGeoFromBody(body) {
   return { type: "Point", coordinates: [lng, lat] };
 }
 
-function parseBbox(v) {
-  // bbox=minLng,minLat,maxLng,maxLat
-  if (!v) return null;
-  const s = Array.isArray(v) ? String(v[0] || "") : String(v);
-  const parts = s.split(",").map((x) => x.trim()).filter(Boolean);
-  if (parts.length !== 4) return null;
-  const nums = parts.map(Number);
-  if (!nums.every((n) => Number.isFinite(n))) return null;
-  const [minLng, minLat, maxLng, maxLat] = nums;
-  return { minLng, minLat, maxLng, maxLat };
-}
+
 
 function normalizePropertyDoc(p) {
   const obj = p?.toObject ? p.toObject() : p;
@@ -261,8 +227,7 @@ export const createProperty = async (req, res) => {
   } catch (error) {
       console.error("approveProperty error:", error);
       const msg = error?.message || "Failed to approve property";
-      const isNetworkErr = String(msg).toLowerCase().includes("timed out") || String(error?.name).toLowerCase().includes("mongonetworkerror") || String(error?.name).toLowerCase().includes("networkerror");
-      if (isNetworkErr) {
+      if (isMongoNetworkError(error)) {
         return res.status(503).json({ message: "Database temporarily unavailable. Please try again shortly." });
       }
       res.status(500).json({ message: msg });
@@ -356,8 +321,7 @@ export const submitProperty = async (req, res) => {
   } catch (error) {
       console.error("rejectProperty error:", error);
       const msg = error?.message || "Failed to reject property";
-      const isNetworkErr = String(msg).toLowerCase().includes("timed out") || String(error?.name).toLowerCase().includes("mongonetworkerror") || String(error?.name).toLowerCase().includes("networkerror");
-      if (isNetworkErr) {
+      if (isMongoNetworkError(error)) {
         return res.status(503).json({ message: "Database temporarily unavailable. Please try again shortly." });
       }
       res.status(500).json({ message: msg });
@@ -721,8 +685,7 @@ export const getProperties = async (req, res) => {
     console.error("getProperties error:", error);
     // If the error indicates network / server selection problems, return 503 so clients can retry
     const msg = error?.message || "Failed to fetch properties";
-    const isNetworkErr = String(msg).toLowerCase().includes("timed out") || String(msg).toLowerCase().includes("server selection") || String(error?.name).toLowerCase().includes("mongonetworkerror");
-    if (isNetworkErr) {
+    if (isMongoNetworkError(error)) {
       return res.status(503).json({ message: "Database temporarily unavailable. Please try again shortly." });
     }
     // Fallback to 500 for other errors

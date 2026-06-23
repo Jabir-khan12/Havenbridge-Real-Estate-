@@ -1,15 +1,9 @@
 import User from "../models/User.js";
 import generateToken from "../utils/generateToken.js";
 import { createRandomToken, hashToken } from "../utils/tokenUtils.js";
-import { sendMail } from "../utils/mailer.js";
 import { buildResetPasswordEmail, buildVerifyEmailEmail } from "../utils/emailTemplates.js";
-
-function getFrontendBaseUrl(req) {
-  const envBase = process.env.FRONTEND_BASE_URL;
-  const origin = req?.headers?.origin;
-  if (origin && origin.startsWith("http")) return origin;
-  return envBase || "http://localhost:5173";
-}
+import { getFrontendBaseUrl } from "../utils/frontend.js";
+import { sendMailWithDebugInfo } from "../utils/mailHelpers.js";
 
 function pickUserPublic(user) {
   if (!user) return null;
@@ -61,41 +55,19 @@ export const registerUser = async (req, res, next) => {
     const base = getFrontendBaseUrl(req);
     const verifyUrl = `${base}/verify-email?token=${encodeURIComponent(token)}`;
     const mail = buildVerifyEmailEmail({ verifyUrl });
-    let mailResult = null;
-    try {
-      mailResult = await sendMail({ to: user.email, ...mail });
-    } catch (e) {
-      mailResult = { delivered: false, failed: true, error: e?.message || String(e) };
-    }
+    const { applyToResponse } = await sendMailWithDebugInfo({
+      to: user.email,
+      mail,
+      debugUrlKey: "debugVerifyUrl",
+      debugUrl: verifyUrl,
+    });
 
     const resp = {
       message: "Account created. Please verify your email to sign in.",
       needsEmailVerification: true,
       user: pickUserPublic(user),
     };
-    // Only expose debug URLs in non-production or when MAIL_MODE=debug.
-    const mailMode = String(process.env.MAIL_MODE || "").toLowerCase();
-    const allowDebug = process.env.NODE_ENV !== "production" || mailMode === "debug";
-    if (allowDebug) {
-      if (
-        (!process.env.SMTP_HOST && !process.env.SMTP_SERVICE) ||
-        mailMode === "silent" ||
-        (mailResult && mailResult.delivered === false)
-      ) {
-        resp.debugVerifyUrl = verifyUrl;
-      } else if (mailResult && mailResult.debugUrl) {
-        resp.debugVerifyUrl = mailResult.debugUrl;
-      }
-    }
-
-    if (mailResult && mailResult.delivered === false) {
-      resp.emailDelivery = mailResult.failed ? "failed" : "pending";
-      if (process.env.NODE_ENV !== "production" && mailResult.error) {
-        resp.emailError = mailResult.error;
-      }
-    } else {
-      resp.emailDelivery = "sent";
-    }
+    applyToResponse(resp);
 
     res.status(201).json(resp);
   } catch (error) {
@@ -187,36 +159,15 @@ export const resendVerification = async (req, res, next) => {
     const base = getFrontendBaseUrl(req);
     const verifyUrl = `${base}/verify-email?token=${encodeURIComponent(token)}`;
     const mail = buildVerifyEmailEmail({ verifyUrl });
-    let mailResult = null;
-    try {
-      mailResult = await sendMail({ to: user.email, ...mail });
-    } catch (e) {
-      mailResult = { delivered: false, failed: true, error: e?.message || String(e) };
-    }
+    const { applyToResponse } = await sendMailWithDebugInfo({
+      to: user.email,
+      mail,
+      debugUrlKey: "debugVerifyUrl",
+      debugUrl: verifyUrl,
+    });
 
     const resp = { message: "If this account exists, a verification email has been sent." };
-    const mailMode = String(process.env.MAIL_MODE || "").toLowerCase();
-    const allowDebug = process.env.NODE_ENV !== "production" || mailMode === "debug";
-    if (allowDebug) {
-      if (
-        (!process.env.SMTP_HOST && !process.env.SMTP_SERVICE) ||
-        mailMode === "silent" ||
-        (mailResult && mailResult.delivered === false)
-      ) {
-        resp.debugVerifyUrl = verifyUrl;
-      } else if (mailResult && mailResult.debugUrl) {
-        resp.debugVerifyUrl = mailResult.debugUrl;
-      }
-    }
-
-    if (mailResult && mailResult.delivered === false) {
-      resp.emailDelivery = mailResult.failed ? "failed" : "pending";
-      if (process.env.NODE_ENV !== "production" && mailResult.error) {
-        resp.emailError = mailResult.error;
-      }
-    } else {
-      resp.emailDelivery = "sent";
-    }
+    applyToResponse(resp);
 
     return res.status(200).json(resp);
   } catch (error) {
@@ -244,32 +195,15 @@ export const forgotPassword = async (req, res, next) => {
     const base = getFrontendBaseUrl(req);
     const resetUrl = `${base}/reset-password?token=${encodeURIComponent(token)}`;
     const mail = buildResetPasswordEmail({ resetUrl });
-    let mailResult = null;
-    try {
-      mailResult = await sendMail({ to: user.email, ...mail });
-    } catch (e) {
-      mailResult = { delivered: false, failed: true, error: e?.message || String(e) };
-    }
+    const { applyToResponse } = await sendMailWithDebugInfo({
+      to: user.email,
+      mail,
+      debugUrlKey: "debugResetUrl",
+      debugUrl: resetUrl,
+    });
 
     const resp = { message: "If this account exists, a reset link has been sent." };
-    if (
-      (!process.env.SMTP_HOST && !process.env.SMTP_SERVICE) ||
-      String(process.env.MAIL_MODE || "").toLowerCase() === "silent" ||
-      (mailResult && mailResult.delivered === false)
-    ) {
-      resp.debugResetUrl = resetUrl;
-    } else if (mailResult && mailResult.debugUrl) {
-      resp.debugResetUrl = mailResult.debugUrl;
-    }
-
-    if (mailResult && mailResult.delivered === false) {
-      resp.emailDelivery = mailResult.failed ? "failed" : "pending";
-      if (process.env.NODE_ENV !== "production" && mailResult.error) {
-        resp.emailError = mailResult.error;
-      }
-    } else {
-      resp.emailDelivery = "sent";
-    }
+    applyToResponse(resp);
 
     return res.status(200).json(resp);
   } catch (error) {
@@ -343,7 +277,7 @@ export const updateProfile = async (req, res, next) => {
         const base = getFrontendBaseUrl(req);
         const verifyUrl = `${base}/verify-email?token=${encodeURIComponent(token)}`;
         const mail = buildVerifyEmailEmail({ verifyUrl });
-        await sendMail({ to: user.email, ...mail });
+        await sendMailWithDebugInfo({ to: user.email, mail, debugUrlKey: "debugVerifyUrl", debugUrl: verifyUrl });
       }
     }
 
