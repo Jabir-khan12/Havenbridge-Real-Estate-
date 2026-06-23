@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import SavedSearch from "../models/SavedSearch.js";
 import Property from "../models/Property.js";
 import Notification from "../models/Notification.js";
+import { escapeRegex, toStringArray, toNumberOrUndefined, parseBbox } from "../utils/queryHelpers.js";
 
 function sanitizeQuery(input) {
   // Allow only safe, expected keys used by /api/properties
@@ -41,37 +42,6 @@ function sanitizeQuery(input) {
     out[k] = s;
   });
   return out;
-}
-
-function escapeRegex(str) {
-  return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function toStringArray(v) {
-  if (v == null) return [];
-  if (Array.isArray(v)) return v.map(String).map((s) => s.trim()).filter(Boolean);
-  const s = String(v).trim();
-  if (!s) return [];
-  if (s.includes(",")) return s.split(",").map((x) => x.trim()).filter(Boolean);
-  return [s];
-}
-
-function toNumberOrUndefined(v) {
-  if (v === undefined || v === null || v === "") return undefined;
-  const n = Number(v);
-  if (!Number.isFinite(n)) return undefined;
-  return n;
-}
-
-function parseBbox(v) {
-  if (!v) return null;
-  const s = Array.isArray(v) ? String(v[0] || "") : String(v);
-  const parts = s.split(",").map((x) => x.trim()).filter(Boolean);
-  if (parts.length !== 4) return null;
-  const nums = parts.map(Number);
-  if (!nums.every((n) => Number.isFinite(n))) return null;
-  const [minLng, minLat, maxLng, maxLat] = nums;
-  return { minLng, minLat, maxLng, maxLat };
 }
 
 export function buildPublicPropertyFilterFromQuery(query) {

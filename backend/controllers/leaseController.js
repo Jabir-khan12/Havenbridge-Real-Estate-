@@ -2,17 +2,12 @@ import mongoose from "mongoose";
 import Lease from "../models/Lease.js";
 import Property from "../models/Property.js";
 import Payment from "../models/Payment.js";
-import Notification from "../models/Notification.js";
 import User from "../models/User.js";
 
 import { getStripe } from "../utils/stripe.js";
-
-function getFrontendBaseUrl(req) {
-  const envBase = process.env.FRONTEND_BASE_URL;
-  const origin = req?.headers?.origin;
-  if (origin && origin.startsWith("http")) return origin;
-  return envBase || "http://localhost:5173";
-}
+import { getFrontendBaseUrl, buildCheckoutUrls } from "../utils/frontend.js";
+import { notifyUsers } from "../utils/notifications.js";
+import { isRetryableMongoTxnError } from "../utils/mongoErrors.js";
 
 function addMonths(d, months) {
   const dt = new Date(d);
@@ -25,29 +20,9 @@ function addMonths(d, months) {
   return dt;
 }
 
-async function notifyUsers(userIds, payload) {
-  const uniq = Array.from(new Set((userIds || []).filter(Boolean).map(String)));
-  if (uniq.length === 0) return;
-  await Notification.insertMany(uniq.map((id) => ({ user: id, ...payload })));
-}
-
 function getUserLabel(u) {
   if (!u) return "Someone";
   return u.name || u.email || "Someone";
-}
-
-function isRetryableMongoTxnError(err) {
-  const labels = err?.errorLabels;
-  if (Array.isArray(labels) && (labels.includes("TransientTransactionError") || labels.includes("UnknownTransactionCommitResult"))) {
-    return true;
-  }
-  const msg = String(err?.message || "").toLowerCase();
-  return (
-    msg.includes("transienttransactionerror") ||
-    msg.includes("unknowntransactioncommitresult") ||
-    msg.includes("please retry your operation") ||
-    msg.includes("catalog changes")
-  );
 }
 
 export const requestLease = async (req, res) => {
@@ -425,9 +400,7 @@ export const createLeaseCheckoutSession = async (req, res) => {
     events: [{ type: "created", message: "Lease checkout session requested", at: new Date() }],
   });
 
-  const base = getFrontendBaseUrl(req);
-  const successUrl = `${base}/payment/success?session_id={CHECKOUT_SESSION_ID}`;
-  const cancelUrl = `${base}/payment/cancel?session_id={CHECKOUT_SESSION_ID}`;
+  const { successUrl, cancelUrl } = buildCheckoutUrls(req);
 
   const propertyTitle = lease.property?.title || "Property";
   const productName = installment.kind === "deposit" ? "Lease deposit" : "Monthly rent";

@@ -5,14 +5,12 @@ import LedgerEntry from "../models/LedgerEntry.js";
 import Reservation from "../models/Reservation.js";
 import Lease from "../models/Lease.js";
 import User from "../models/User.js";
-import Notification from "../models/Notification.js";
 import mongoose from "mongoose";
 
-async function notifyUsers(userIds, payload) {
-  const uniq = Array.from(new Set((userIds || []).filter(Boolean).map(String)));
-  if (uniq.length === 0) return;
-  await Notification.insertMany(uniq.map((id) => ({ user: id, ...payload })));
-}
+import { notifyUsers } from "../utils/notifications.js";
+import { getFrontendBaseUrl, buildCheckoutUrls } from "../utils/frontend.js";
+import { safePushEvent } from "../utils/paymentEvents.js";
+import { getReservationDurationHours } from "../utils/reservationConfig.js";
 
 import {
   getStripe,
@@ -25,28 +23,6 @@ import { easypaisa, jazzcash } from "../utils/payments/index.js";
 import { paymentConfig } from "../config/paymentConfig.js";
 
 import { getEffectiveReservationPolicy } from "../utils/reservationPolicy.js";
-
-function getFrontendBaseUrl(req) {
-  const envBase = process.env.FRONTEND_BASE_URL;
-  const origin = req?.headers?.origin;
-
-  // In production, set FRONTEND_BASE_URL explicitly.
-  // In local dev, Vite may move ports (5173 -> 5174/5175). Prefer the request Origin if present.
-  if (origin && origin.startsWith("http")) return origin;
-  return envBase || "http://localhost:5173";
-}
-
-function safePushEvent(payment, type, message) {
-  payment.events = payment.events || [];
-  payment.events.push({ type, message, at: new Date() });
-}
-
-function getReservationDurationHours() {
-  const raw = process.env.RESERVATION_DURATION_HOURS;
-  const n = raw == null || raw === "" ? 48 : Number(raw);
-  if (!Number.isFinite(n) || n <= 0 || n > 24 * 30) return 48;
-  return n;
-}
 
 function isProviderEnabled(name) {
   const enabled = paymentConfig?.providersEnabled || [];
@@ -385,9 +361,7 @@ export const createBookingTokenCheckoutSession = async (req, res) => {
     events: [{ type: "created", message: "Checkout session requested", at: new Date() }],
   });
 
-  const base = getFrontendBaseUrl(req);
-  const successUrl = `${base}/payment/success?session_id={CHECKOUT_SESSION_ID}`;
-  const cancelUrl = `${base}/payment/cancel?session_id={CHECKOUT_SESSION_ID}`;
+  const { successUrl, cancelUrl } = buildCheckoutUrls(req);
 
   const session = await stripe.checkout.sessions.create({
     mode: "payment",

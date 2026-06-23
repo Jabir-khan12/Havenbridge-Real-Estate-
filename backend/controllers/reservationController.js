@@ -3,47 +3,13 @@ import Property from "../models/Property.js";
 import Reservation from "../models/Reservation.js";
 import Payment from "../models/Payment.js";
 import { getStripe, isStripeConfigured } from "../utils/stripe.js";
-
-function getFrontendBaseUrl(req) {
-  const envBase = process.env.FRONTEND_BASE_URL;
-  const origin = req?.headers?.origin;
-  if (origin && origin.startsWith("http")) return origin;
-  return envBase || "http://localhost:5173";
-}
-
-function getReservationFeePercent() {
-  const raw = process.env.RESERVATION_FEE_PERCENT;
-  const n = raw == null || raw === "" ? 2 : Number(raw);
-  if (!Number.isFinite(n) || n <= 0 || n > 100) return 2;
-  return n;
-}
-
-function getReservationDurationHours() {
-  const raw = process.env.RESERVATION_DURATION_HOURS;
-  const n = raw == null || raw === "" ? 48 : Number(raw);
-  if (!Number.isFinite(n) || n <= 0 || n > 24 * 30) return 48;
-  return n;
-}
-
-function getFeePaymentWindowMinutes() {
-  const raw = process.env.RESERVATION_FEE_WINDOW_MINUTES;
-  const n = raw == null || raw === "" ? 30 : Number(raw);
-  if (!Number.isFinite(n) || n <= 1 || n > 24 * 60) return 30;
-  return n;
-}
-
-function toMinorUnitFromMajor(amountMajor, currency = "pkr") {
-  // Stripe expects amounts in minor units.
-  // In this project, property.price is stored in *major* units (e.g. PKR 1,000,000).
-  // Convert major -> minor (PKR/USD: 2 decimals).
-  const cur = String(currency || "pkr").toLowerCase();
-  const n = Number(amountMajor);
-  if (!Number.isFinite(n) || n < 0) return 0;
-
-  // If you later add zero-decimal currencies, handle them here.
-  const factor = 100;
-  return Math.trunc(Math.round(n * factor));
-}
+import { getFrontendBaseUrl, buildCheckoutUrls } from "../utils/frontend.js";
+import {
+  getReservationFeePercent,
+  getReservationDurationHours,
+  getFeePaymentWindowMinutes,
+  toMinorUnitFromMajor,
+} from "../utils/reservationConfig.js";
 
 async function getCheckoutUrlForSession(stripe, checkoutSessionId) {
   if (!checkoutSessionId) return null;
@@ -236,9 +202,7 @@ export const startReservation = async (req, res) => {
     created.feePayment = payDoc._id;
     await created.save({ session });
 
-    const base = getFrontendBaseUrl(req);
-    const successUrl = `${base}/payment/success?session_id={CHECKOUT_SESSION_ID}`;
-    const cancelUrl = `${base}/payment/cancel?session_id={CHECKOUT_SESSION_ID}`;
+    const { successUrl, cancelUrl } = buildCheckoutUrls(req);
 
     const checkout = await stripe.checkout.sessions.create({
       mode: "payment",
@@ -322,9 +286,7 @@ export const resumeReservationFeePayment = async (req, res) => {
   if (existingUrl) return res.status(200).json({ url: existingUrl, paymentId: payment._id });
 
   const property = reservation.property;
-  const base = getFrontendBaseUrl(req);
-  const successUrl = `${base}/payment/success?session_id={CHECKOUT_SESSION_ID}`;
-  const cancelUrl = `${base}/payment/cancel?session_id={CHECKOUT_SESSION_ID}`;
+  const { successUrl, cancelUrl } = buildCheckoutUrls(req);
 
   const currency = reservation.currency || "pkr";
   const amount = Math.trunc(Number(reservation.reservationFee || 0));
@@ -462,9 +424,7 @@ export const payRemainingBalance = async (req, res) => {
     reservation.remainingPayment = payDoc._id;
     await reservation.save({ session });
 
-    const base = getFrontendBaseUrl(req);
-    const successUrl = `${base}/payment/success?session_id={CHECKOUT_SESSION_ID}`;
-    const cancelUrl = `${base}/payment/cancel?session_id={CHECKOUT_SESSION_ID}`;
+    const { successUrl, cancelUrl } = buildCheckoutUrls(req);
 
     const checkout = await stripe.checkout.sessions.create({
       mode: "payment",
