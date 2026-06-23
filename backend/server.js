@@ -33,14 +33,28 @@ import { autoSeedIfEmpty } from "./scripts/autoSeed.js";
 
 dotenv.config();
 
+// Fail fast if critical secrets are missing or weak.
+const isProd = String(process.env.NODE_ENV || "").toLowerCase() === "production";
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 16) {
+  const msg = "FATAL: JWT_SECRET is missing or too short (min 16 chars). Set it in backend/.env.";
+  if (isProd) {
+    console.error(msg);
+    process.exit(1);
+  } else {
+    console.warn(`[security] ${msg}`);
+  }
+}
+
 const app = express();
 
-// Debug: log all incoming requests (helps diagnose missing routes)
-app.use((req, res, next) => {
-  // eslint-disable-next-line no-console
-  console.log(`[req] ${req.method} ${req.originalUrl}`);
-  next();
-});
+// Debug: log all incoming requests (dev only — may leak sensitive query params)
+if (String(process.env.NODE_ENV || "").toLowerCase() !== "production") {
+  app.use((req, res, next) => {
+    // eslint-disable-next-line no-console
+    console.log(`[req] ${req.method} ${req.originalUrl}`);
+    next();
+  });
+}
 
 function logEmailConfigStatus() {
   const nodeEnv = String(process.env.NODE_ENV || "").toLowerCase();

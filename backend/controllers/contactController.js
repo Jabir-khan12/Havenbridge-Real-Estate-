@@ -1,11 +1,21 @@
 import { sendMail } from '../utils/mailer.js';
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export async function submitContact(req, res) {
   try {
     const { name, email, message } = req.body || {};
 
     if (!name || !email || !message) {
       return res.status(400).json({ ok: false, message: 'name, email and message are required' });
+    }
+
+    if (!EMAIL_RE.test(email)) {
+      return res.status(400).json({ ok: false, message: 'Invalid email address' });
+    }
+
+    if (name.length > 200 || email.length > 254 || message.length > 5000) {
+      return res.status(400).json({ ok: false, message: 'Input exceeds maximum length' });
     }
 
     const admin = process.env.CONTACT_ADMIN_EMAIL || 'jabir6k17@gmail.com';
