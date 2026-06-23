@@ -64,7 +64,7 @@ async function sanitizeGeoAndEnsureIndex() {
         await Property.collection.dropIndex(existing.name);
         console.warn(`[geo] Dropped legacy geo index: ${existing.name}`);
       } catch (e) {
-        // ignore if it doesn't exist / already dropped
+        console.warn("[geo] Failed to drop legacy geo index (may already be dropped):", e?.message || e);
       }
     }
 

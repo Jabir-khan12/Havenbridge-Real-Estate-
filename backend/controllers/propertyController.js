@@ -259,8 +259,8 @@ export const createProperty = async (req, res) => {
     // Clear listing cache so new property appears promptly
     clearListingCache();
   } catch (error) {
-      console.error("approveProperty error:", error);
-      const msg = error?.message || "Failed to approve property";
+      console.error("createProperty error:", error);
+      const msg = error?.message || "Failed to create property";
       const isNetworkErr = String(msg).toLowerCase().includes("timed out") || String(error?.name).toLowerCase().includes("mongonetworkerror") || String(error?.name).toLowerCase().includes("networkerror");
       if (isNetworkErr) {
         return res.status(503).json({ message: "Database temporarily unavailable. Please try again shortly." });
@@ -354,8 +354,8 @@ export const submitProperty = async (req, res) => {
     // Clear listing cache so new property appears promptly if it is approved
     clearListingCache();
   } catch (error) {
-      console.error("rejectProperty error:", error);
-      const msg = error?.message || "Failed to reject property";
+      console.error("submitProperty error:", error);
+      const msg = error?.message || "Failed to submit property";
       const isNetworkErr = String(msg).toLowerCase().includes("timed out") || String(error?.name).toLowerCase().includes("mongonetworkerror") || String(error?.name).toLowerCase().includes("networkerror");
       if (isNetworkErr) {
         return res.status(503).json({ message: "Database temporarily unavailable. Please try again shortly." });

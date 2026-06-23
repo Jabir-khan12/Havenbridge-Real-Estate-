@@ -50,83 +50,96 @@ async function getCheckoutUrlForSession(stripe, checkoutSessionId) {
   try {
     const sess = await stripe.checkout.sessions.retrieve(checkoutSessionId);
     return sess?.url || null;
-  } catch {
+  } catch (err) {
+    console.error("Failed to retrieve Stripe checkout session:", err?.message || err);
     return null;
   }
 }
 
-export const getReservationQuote = async (req, res) => {
-  const { propertyId } = req.params;
-  const property = await Property.findById(propertyId).select("price status reservation approval").lean();
-  if (!property) return res.status(404).json({ message: "Property not found" });
+export const getReservationQuote = async (req, res, next) => {
+  try {
+    const { propertyId } = req.params;
+    const property = await Property.findById(propertyId).select("price status reservation approval").lean();
+    if (!property) return res.status(404).json({ message: "Property not found" });
 
-  if (property?.approval?.status && property.approval.status !== "approved") {
-    return res.status(400).json({ message: "Property is not approved for reservation" });
+    if (property?.approval?.status && property.approval.status !== "approved") {
+      return res.status(400).json({ message: "Property is not approved for reservation" });
+    }
+
+    if (property?.reservation?.enabled === false) {
+      return res.status(400).json({ message: "Reservations are disabled for this property" });
+    }
+
+    const feePercent = getReservationFeePercent();
+    const currency = "pkr";
+    const priceMajor = Math.trunc(Number(property.price || 0));
+    const priceMinor = toMinorUnitFromMajor(priceMajor, currency);
+    const feeMinor = Math.max(0, Math.trunc((priceMinor * feePercent) / 100));
+    const remainingMinor = Math.max(0, priceMinor - feeMinor);
+
+    const stripeConfigured = isStripeConfigured();
+
+    return res.status(200).json({
+      propertyId,
+      propertyPriceMajor: priceMajor,
+      propertyPrice: priceMinor,
+      reservationFeePercent: feePercent,
+      reservationFee: feeMinor,
+      remainingAmount: remainingMinor,
+      currency,
+      durationHours: getReservationDurationHours(),
+      feeWindowMinutes: getFeePaymentWindowMinutes(),
+      propertyStatus: property.status,
+      paymentsEnabled: stripeConfigured,
+      provider: stripeConfigured ? "stripe" : "none",
+      stripeConfigured,
+    });
+  } catch (error) {
+    next(error);
   }
-
-  if (property?.reservation?.enabled === false) {
-    return res.status(400).json({ message: "Reservations are disabled for this property" });
-  }
-
-  const feePercent = getReservationFeePercent();
-  const currency = "pkr";
-  const priceMajor = Math.trunc(Number(property.price || 0));
-  const priceMinor = toMinorUnitFromMajor(priceMajor, currency);
-  const feeMinor = Math.max(0, Math.trunc((priceMinor * feePercent) / 100));
-  const remainingMinor = Math.max(0, priceMinor - feeMinor);
-
-  const stripeConfigured = isStripeConfigured();
-
-  return res.status(200).json({
-    propertyId,
-    propertyPriceMajor: priceMajor,
-    propertyPrice: priceMinor,
-    reservationFeePercent: feePercent,
-    reservationFee: feeMinor,
-    remainingAmount: remainingMinor,
-    currency,
-    durationHours: getReservationDurationHours(),
-    feeWindowMinutes: getFeePaymentWindowMinutes(),
-    propertyStatus: property.status,
-    paymentsEnabled: stripeConfigured,
-    provider: stripeConfigured ? "stripe" : "none",
-    stripeConfigured,
-  });
 };
 
-export const getMyReservationForProperty = async (req, res) => {
-  const { propertyId } = req.params;
-  const now = new Date();
+export const getMyReservationForProperty = async (req, res, next) => {
+  try {
+    const { propertyId } = req.params;
+    const now = new Date();
 
-  const r = await Reservation.findOne({
-    property: propertyId,
-    customer: req.user._id,
-    status: { $in: ["pending_fee", "active"] },
-  })
-    .populate("property")
-    .populate("feePayment")
-    .populate("remainingPayment");
+    const r = await Reservation.findOne({
+      property: propertyId,
+      customer: req.user._id,
+      status: { $in: ["pending_fee", "active"] },
+    })
+      .populate("property")
+      .populate("feePayment")
+      .populate("remainingPayment");
 
-  if (!r) return res.status(200).json(null);
+    if (!r) return res.status(200).json(null);
 
-  // If reservation is logically expired but not yet swept, report as expired.
-  const isPendingExpired = r.status === "pending_fee" && r.feeDueAt && r.feeDueAt < now;
-  const isActiveExpired = r.status === "active" && r.reservationExpiry && r.reservationExpiry < now;
-  if (isPendingExpired || isActiveExpired) {
-    return res.status(200).json({ ...r.toObject(), status: "expired" });
+    // If reservation is logically expired but not yet swept, report as expired.
+    const isPendingExpired = r.status === "pending_fee" && r.feeDueAt && r.feeDueAt < now;
+    const isActiveExpired = r.status === "active" && r.reservationExpiry && r.reservationExpiry < now;
+    if (isPendingExpired || isActiveExpired) {
+      return res.status(200).json({ ...r.toObject(), status: "expired" });
+    }
+
+    return res.status(200).json(r);
+  } catch (error) {
+    next(error);
   }
-
-  return res.status(200).json(r);
 };
 
-export const listMyReservations = async (req, res) => {
-  const list = await Reservation.find({ customer: req.user._id })
-    .sort({ createdAt: -1 })
-    .populate("property")
-    .populate("feePayment")
-    .populate("remainingPayment");
+export const listMyReservations = async (req, res, next) => {
+  try {
+    const list = await Reservation.find({ customer: req.user._id })
+      .sort({ createdAt: -1 })
+      .populate("property")
+      .populate("feePayment")
+      .populate("remainingPayment");
 
-  res.status(200).json(list);
+    res.status(200).json(list);
+  } catch (error) {
+    next(error);
+  }
 };
 
 export const startReservation = async (req, res) => {

@@ -343,7 +343,11 @@ export const updateProfile = async (req, res, next) => {
         const base = getFrontendBaseUrl(req);
         const verifyUrl = `${base}/verify-email?token=${encodeURIComponent(token)}`;
         const mail = buildVerifyEmailEmail({ verifyUrl });
-        await sendMail({ to: user.email, ...mail });
+        try {
+          await sendMail({ to: user.email, ...mail });
+        } catch (mailErr) {
+          console.error("Failed to send verification email on profile update:", mailErr?.message || mailErr);
+        }
       }
     }
 

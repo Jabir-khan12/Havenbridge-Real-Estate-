@@ -39,10 +39,14 @@ async function expireReservationsOnce() {
 
 export function startReservationExpiryJob({ intervalMs = 60_000 } = {}) {
   // Run once on startup
-  expireReservationsOnce().catch(() => {});
+  expireReservationsOnce().catch((err) => {
+    console.error("Reservation expiry job error (startup):", err?.message || err);
+  });
 
   const timer = setInterval(() => {
-    expireReservationsOnce().catch(() => {});
+    expireReservationsOnce().catch((err) => {
+      console.error("Reservation expiry job error:", err?.message || err);
+    });
   }, intervalMs);
 
   // Prevent keeping node alive on shutdown hooks
