@@ -592,7 +592,9 @@ export const easypaisaWebhook = async (req, res) => {
   payment.rawResponse = payload;
   await payment.save();
 
-  await postPaymentHandler(payment, payload).catch(() => null);
+  await postPaymentHandler(payment, payload).catch((err) => {
+    console.error("EasyPaisa postPaymentHandler error:", err?.message || err);
+  });
   return res.status(200).send("ok");
 };
 
@@ -660,7 +662,9 @@ export const jazzcashWebhook = async (req, res) => {
   payment.rawResponse = payload;
   await payment.save();
 
-  await postPaymentHandler(payment, payload).catch(() => null);
+  await postPaymentHandler(payment, payload).catch((err) => {
+    console.error("JazzCash postPaymentHandler error:", err?.message || err);
+  });
   return res.status(200).send("ok");
 };
 

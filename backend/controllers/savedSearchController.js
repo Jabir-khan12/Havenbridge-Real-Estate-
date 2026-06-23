@@ -221,127 +221,147 @@ function buildPropertiesUrlQuery(query) {
   return qs ? `?${qs}` : "";
 }
 
-export const listMySavedSearches = async (req, res) => {
-  const list = await SavedSearch.find({ user: req.user._id }).sort({ createdAt: -1 });
-  return res.status(200).json(list);
-};
-
-export const createSavedSearch = async (req, res) => {
-  const { name, query, frequency, active } = req.body || {};
-  const nm = String(name || "").trim();
-  if (!nm) return res.status(400).json({ message: "name is required" });
-
-  const sanitized = sanitizeQuery(query);
-  const freq = String(frequency || "daily").toLowerCase();
-  if (!["instant", "daily", "weekly"].includes(freq)) {
-    return res.status(400).json({ message: "frequency must be instant, daily, or weekly" });
+export const listMySavedSearches = async (req, res, next) => {
+  try {
+    const list = await SavedSearch.find({ user: req.user._id }).sort({ createdAt: -1 });
+    return res.status(200).json(list);
+  } catch (error) {
+    next(error);
   }
-
-  const now = new Date();
-  const doc = await SavedSearch.create({
-    user: req.user._id,
-    name: nm,
-    query: sanitized,
-    frequency: freq,
-    active: active !== false,
-    nextRunAt: computeNextRunAt(now, freq),
-  });
-
-  return res.status(201).json(doc);
 };
 
-export const updateSavedSearch = async (req, res) => {
-  const { id } = req.params;
-  if (!mongoose.isValidObjectId(id)) return res.status(400).json({ message: "Invalid id" });
-
-  const doc = await SavedSearch.findOne({ _id: id, user: req.user._id });
-  if (!doc) return res.status(404).json({ message: "Saved search not found" });
-
-  const { name, query, frequency, active } = req.body || {};
-  if (name !== undefined) {
+export const createSavedSearch = async (req, res, next) => {
+  try {
+    const { name, query, frequency, active } = req.body || {};
     const nm = String(name || "").trim();
-    if (!nm) return res.status(400).json({ message: "name cannot be empty" });
-    doc.name = nm;
-  }
+    if (!nm) return res.status(400).json({ message: "name is required" });
 
-  if (query !== undefined) {
-    doc.query = sanitizeQuery(query);
-  }
-
-  if (frequency !== undefined) {
-    const freq = String(frequency || "").toLowerCase();
+    const sanitized = sanitizeQuery(query);
+    const freq = String(frequency || "daily").toLowerCase();
     if (!["instant", "daily", "weekly"].includes(freq)) {
       return res.status(400).json({ message: "frequency must be instant, daily, or weekly" });
     }
-    doc.frequency = freq;
-    doc.nextRunAt = computeNextRunAt(new Date(), freq);
-  }
 
-  if (active !== undefined) {
-    doc.active = Boolean(active);
-    if (doc.active && !doc.nextRunAt) {
-      doc.nextRunAt = computeNextRunAt(new Date(), doc.frequency);
-    }
-  }
-
-  await doc.save();
-  return res.status(200).json(doc);
-};
-
-export const deleteSavedSearch = async (req, res) => {
-  const { id } = req.params;
-  if (!mongoose.isValidObjectId(id)) return res.status(400).json({ message: "Invalid id" });
-
-  const deleted = await SavedSearch.findOneAndDelete({ _id: id, user: req.user._id });
-  if (!deleted) return res.status(404).json({ message: "Saved search not found" });
-
-  return res.status(200).json({ ok: true });
-};
-
-export const runSavedSearchNow = async (req, res) => {
-  const { id } = req.params;
-  if (!mongoose.isValidObjectId(id)) return res.status(400).json({ message: "Invalid id" });
-
-  const doc = await SavedSearch.findOne({ _id: id, user: req.user._id });
-  if (!doc) return res.status(404).json({ message: "Saved search not found" });
-
-  const now = new Date();
-  const since = doc.lastNotifiedAt || doc.createdAt || new Date(0);
-
-  const filter = buildPublicPropertyFilterFromQuery(doc.query || {});
-  const matches = await Property.find({
-    $and: [filter, { createdAt: { $gt: since } }],
-  })
-    .select("_id title price location createdAt")
-    .sort({ createdAt: -1 })
-    .limit(20)
-    .lean();
-
-  doc.lastRunAt = now;
-  doc.lastNotifiedAt = now;
-  doc.nextRunAt = computeNextRunAt(now, doc.frequency);
-  await doc.save();
-
-  // Create notification if there are matches
-  if (matches.length > 0) {
-    const urlQuery = buildPropertiesUrlQuery(doc.query);
-    await Notification.create({
-      user: doc.user,
-      type: "saved_search_match",
-      title: `Saved search: ${doc.name}`,
-      message: `${matches.length} new property(ies) match your saved search.`,
-      data: {
-        meta: {
-          savedSearchId: doc._id,
-          count: matches.length,
-          url: `/properties${urlQuery}`,
-          sample: matches.slice(0, 3),
-        },
-      },
+    const now = new Date();
+    const doc = await SavedSearch.create({
+      user: req.user._id,
+      name: nm,
+      query: sanitized,
+      frequency: freq,
+      active: active !== false,
+      nextRunAt: computeNextRunAt(now, freq),
     });
-  }
 
-  return res.status(200).json({ ok: true, newMatches: matches.length, sample: matches.slice(0, 10) });
+    return res.status(201).json(doc);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateSavedSearch = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) return res.status(400).json({ message: "Invalid id" });
+
+    const doc = await SavedSearch.findOne({ _id: id, user: req.user._id });
+    if (!doc) return res.status(404).json({ message: "Saved search not found" });
+
+    const { name, query, frequency, active } = req.body || {};
+    if (name !== undefined) {
+      const nm = String(name || "").trim();
+      if (!nm) return res.status(400).json({ message: "name cannot be empty" });
+      doc.name = nm;
+    }
+
+    if (query !== undefined) {
+      doc.query = sanitizeQuery(query);
+    }
+
+    if (frequency !== undefined) {
+      const freq = String(frequency || "").toLowerCase();
+      if (!["instant", "daily", "weekly"].includes(freq)) {
+        return res.status(400).json({ message: "frequency must be instant, daily, or weekly" });
+      }
+      doc.frequency = freq;
+      doc.nextRunAt = computeNextRunAt(new Date(), freq);
+    }
+
+    if (active !== undefined) {
+      doc.active = Boolean(active);
+      if (doc.active && !doc.nextRunAt) {
+        doc.nextRunAt = computeNextRunAt(new Date(), doc.frequency);
+      }
+    }
+
+    await doc.save();
+    return res.status(200).json(doc);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteSavedSearch = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) return res.status(400).json({ message: "Invalid id" });
+
+    const deleted = await SavedSearch.findOneAndDelete({ _id: id, user: req.user._id });
+    if (!deleted) return res.status(404).json({ message: "Saved search not found" });
+
+    return res.status(200).json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const runSavedSearchNow = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) return res.status(400).json({ message: "Invalid id" });
+
+    const doc = await SavedSearch.findOne({ _id: id, user: req.user._id });
+    if (!doc) return res.status(404).json({ message: "Saved search not found" });
+
+    const now = new Date();
+    const since = doc.lastNotifiedAt || doc.createdAt || new Date(0);
+
+    const filter = buildPublicPropertyFilterFromQuery(doc.query || {});
+    const matches = await Property.find({
+      $and: [filter, { createdAt: { $gt: since } }],
+    })
+      .select("_id title price location createdAt")
+      .sort({ createdAt: -1 })
+      .limit(20)
+      .lean();
+
+    doc.lastRunAt = now;
+    doc.lastNotifiedAt = now;
+    doc.nextRunAt = computeNextRunAt(now, doc.frequency);
+    await doc.save();
+
+    // Create notification if there are matches
+    if (matches.length > 0) {
+      const urlQuery = buildPropertiesUrlQuery(doc.query);
+      await Notification.create({
+        user: doc.user,
+        type: "saved_search_match",
+        title: `Saved search: ${doc.name}`,
+        message: `${matches.length} new property(ies) match your saved search.`,
+        data: {
+          meta: {
+            savedSearchId: doc._id,
+            count: matches.length,
+            url: `/properties${urlQuery}`,
+            sample: matches.slice(0, 3),
+          },
+        },
+      });
+    }
+
+    return res.status(200).json({ ok: true, newMatches: matches.length, sample: matches.slice(0, 10) });
+  } catch (error) {
+    next(error);
+  }
 };
 
 export function _internalForJobs() {

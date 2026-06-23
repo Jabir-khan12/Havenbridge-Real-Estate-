@@ -143,47 +143,59 @@ export const requestLease = async (req, res) => {
   }
 };
 
-export const listMyLeases = async (req, res) => {
-  const leases = await Lease.find({ tenant: req.user._id })
-    .sort({ createdAt: -1 })
-    .populate("property")
-    .populate("landlord", "name email role")
-    .populate("tenant", "name email role");
-  return res.status(200).json(leases);
+export const listMyLeases = async (req, res, next) => {
+  try {
+    const leases = await Lease.find({ tenant: req.user._id })
+      .sort({ createdAt: -1 })
+      .populate("property")
+      .populate("landlord", "name email role")
+      .populate("tenant", "name email role");
+    return res.status(200).json(leases);
+  } catch (error) {
+    next(error);
+  }
 };
 
-export const listLandlordLeases = async (req, res) => {
-  const leases = await Lease.find({ landlord: req.user._id })
-    .sort({ createdAt: -1 })
-    .populate("property")
-    .populate("landlord", "name email role")
-    .populate("tenant", "name email role");
-  return res.status(200).json(leases);
+export const listLandlordLeases = async (req, res, next) => {
+  try {
+    const leases = await Lease.find({ landlord: req.user._id })
+      .sort({ createdAt: -1 })
+      .populate("property")
+      .populate("landlord", "name email role")
+      .populate("tenant", "name email role");
+    return res.status(200).json(leases);
+  } catch (error) {
+    next(error);
+  }
 };
 
-export const getLeaseById = async (req, res) => {
-  const { id } = req.params;
-  if (!mongoose.isValidObjectId(id)) {
-    return res.status(400).json({ message: "Invalid lease id" });
+export const getLeaseById = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({ message: "Invalid lease id" });
+    }
+
+    const lease = await Lease.findById(id)
+      .populate("property")
+      .populate("landlord", "name email role")
+      .populate("tenant", "name email role");
+
+    if (!lease) return res.status(404).json({ message: "Lease not found" });
+
+    const isParticipant =
+      String(lease.tenant?._id || lease.tenant) === String(req.user._id) ||
+      String(lease.landlord?._id || lease.landlord) === String(req.user._id) ||
+      ["admin", "staff"].includes(String(req.user.role || "").toLowerCase());
+
+    if (!isParticipant) {
+      return res.status(403).json({ message: "Not authorized" });
+    }
+
+    return res.status(200).json(lease);
+  } catch (error) {
+    next(error);
   }
-
-  const lease = await Lease.findById(id)
-    .populate("property")
-    .populate("landlord", "name email role")
-    .populate("tenant", "name email role");
-
-  if (!lease) return res.status(404).json({ message: "Lease not found" });
-
-  const isParticipant =
-    String(lease.tenant?._id || lease.tenant) === String(req.user._id) ||
-    String(lease.landlord?._id || lease.landlord) === String(req.user._id) ||
-    ["admin", "staff"].includes(String(req.user.role || "").toLowerCase());
-
-  if (!isParticipant) {
-    return res.status(403).json({ message: "Not authorized" });
-  }
-
-  return res.status(200).json(lease);
 };
 
 export const approveLease = async (req, res) => {
