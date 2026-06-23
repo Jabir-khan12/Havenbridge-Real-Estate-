@@ -3,9 +3,23 @@ import rateLimit from "express-rate-limit";
 
 export function buildCorsOptions() {
   const raw = process.env.CORS_ORIGIN;
+  const isProd = String(process.env.NODE_ENV || "").toLowerCase() === "production";
+
   if (!raw) {
-    // Default: allow local dev; in production set CORS_ORIGIN explicitly.
-    return { origin: true, credentials: true };
+    if (isProd) {
+      // In production, reject requests from unknown origins when CORS_ORIGIN is not set.
+      console.warn("[security] CORS_ORIGIN not set in production — only same-origin requests allowed.");
+      return { origin: false, credentials: true };
+    }
+    // Local dev: allow localhost origins only.
+    return {
+      origin(origin, cb) {
+        if (!origin) return cb(null, true);
+        if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return cb(null, true);
+        return cb(new Error(`CORS blocked for origin: ${origin}`));
+      },
+      credentials: true,
+    };
   }
 
   const allowlist = raw

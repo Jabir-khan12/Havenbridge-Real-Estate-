@@ -13,6 +13,8 @@ export async function getUsers(req, res, next) {
 }
 
 // PUT /api/users/:id/role  (admin)
+const VALID_ROLES = ["customer", "staff", "admin"];
+
 export async function updateUserRole(req, res, next) {
   try {
     const { id } = req.params;
@@ -20,6 +22,10 @@ export async function updateUserRole(req, res, next) {
 
     if (!role) {
       return res.status(400).json({ message: "Missing 'role' in body" });
+    }
+
+    if (!VALID_ROLES.includes(role)) {
+      return res.status(400).json({ message: `Invalid role. Must be one of: ${VALID_ROLES.join(", ")}` });
     }
 
     const user = await User.findById(id);
